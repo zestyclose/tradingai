@@ -120,7 +120,8 @@ def test_find_gaps_one_gap():
 
 # --- 12. low > close fails ---
 def test_low_greater_than_close_fails():
-    batch = [_make_row(0, lo="106", c="105", h="110")]  # low(106) > close(105)
+    # open=106 so low<=open passes; low(106) > close(105) is the first violation
+    batch = [_make_row(0, o="106", lo="106", c="105", h="110")]
     with pytest.raises(KlineBatchError, match="low.*close"):
         validate_kline_batch(batch, INTERVAL_MS)
 

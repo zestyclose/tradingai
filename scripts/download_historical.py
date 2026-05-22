@@ -11,7 +11,7 @@ log = get_logger(__name__)
 
 
 @click.command()
-@click.option("--symbols", multiple=True, required=True, help="Symbols to download (e.g. BTCUSDT)")
+@click.option("--symbols", multiple=True, required=True, help="Symbols to download, repeat flag or space-separated: --symbols BTCUSDT --symbols ETHUSDT")
 @click.option("--interval", default="1m", show_default=True, type=click.Choice(list(INTERVAL_MS.keys())), help="Kline interval")
 @click.option("--days", default=None, type=int, help="Number of days back from now")
 @click.option("--start", default=None, type=str, help="Start date YYYY-MM-DD (UTC)")
