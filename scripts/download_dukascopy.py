@@ -15,9 +15,10 @@ DEFAULT_INSTRUMENTS = list(DB_TO_DUKA.keys())  # EUR_USD, GBP_USD, USD_JPY, USD_
 
 @click.command()
 @click.option(
-    "--instruments", multiple=True,
-    help="DB-format instruments (e.g. EUR_USD). Repeat for multiple. "
-         "Dukascopy names (EURUSD) also accepted.",
+    "--instruments", "-i", multiple=True,
+    help="DB-format instruments (e.g. EUR_USD) or Dukascopy names (EURUSD). "
+         "Repeat flag for each instrument: -i EUR_USD -i GBP_USD. "
+         "Defaults to EUR_USD GBP_USD USD_JPY USD_CHF if omitted.",
 )
 @click.option("--days", default=None, type=int, help="Number of days back from now.")
 @click.option("--start", default=None, type=str, help="Start date YYYY-MM-DD (UTC).")
