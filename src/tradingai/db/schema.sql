@@ -1,0 +1,46 @@
+CREATE TABLE IF NOT EXISTS ohlcv (
+    symbol           TEXT                     NOT NULL,
+    interval         TEXT                     NOT NULL,
+    open_time        TIMESTAMPTZ              NOT NULL,
+    close_time       TIMESTAMPTZ              NOT NULL,
+    open             NUMERIC(20, 10)          NOT NULL,
+    high             NUMERIC(20, 10)          NOT NULL,
+    low              NUMERIC(20, 10)          NOT NULL,
+    close            NUMERIC(20, 10)          NOT NULL,
+    volume           NUMERIC(28, 10)          NOT NULL,
+    quote_volume     NUMERIC(28, 10)          NOT NULL,
+    trades           INTEGER                  NOT NULL,
+    taker_buy_base   NUMERIC(28, 10)          NOT NULL,
+    taker_buy_quote  NUMERIC(28, 10)          NOT NULL,
+    ingested_at      TIMESTAMPTZ              NOT NULL DEFAULT NOW(),
+    source           TEXT                     NOT NULL DEFAULT 'binance_futures',
+    PRIMARY KEY (symbol, interval, open_time)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ohlcv_symbol_interval_time
+    ON ohlcv (symbol, interval, open_time DESC);
+
+CREATE TABLE IF NOT EXISTS ingestion_runs (
+    id           BIGSERIAL    PRIMARY KEY,
+    started_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    finished_at  TIMESTAMPTZ,
+    source       TEXT         NOT NULL,
+    symbol       TEXT         NOT NULL,
+    interval     TEXT         NOT NULL,
+    start_time   TIMESTAMPTZ  NOT NULL,
+    end_time     TIMESTAMPTZ  NOT NULL,
+    rows_fetched INTEGER      NOT NULL DEFAULT 0,
+    rows_upserted INTEGER     NOT NULL DEFAULT 0,
+    status       TEXT         NOT NULL DEFAULT 'running'
+                              CHECK (status IN ('running', 'ok', 'error')),
+    error        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS system_log (
+    id        BIGSERIAL    PRIMARY KEY,
+    ts        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    level     TEXT         NOT NULL,
+    component TEXT         NOT NULL,
+    message   TEXT         NOT NULL,
+    context   JSONB
+);
