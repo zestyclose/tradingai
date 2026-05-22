@@ -28,7 +28,8 @@ def compute_fill_price(
     if bar_quote_volume <= 0:
         slippage_bps = model.base_bps
     else:
-        impact = model.impact_coefficient * (size_quote / bar_quote_volume) * Decimal("10000")
+        # impact_coefficient unit: bps per 1% of bar volume (e.g. 50 → 50 bps when size=1% of bar)
+        impact = model.impact_coefficient * (size_quote / bar_quote_volume) * Decimal("100")
         slippage_bps = model.base_bps + impact
     return mid * (Decimal("1") + Decimal(side) * slippage_bps / Decimal("10000"))
 
