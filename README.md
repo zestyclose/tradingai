@@ -1,60 +1,69 @@
-# TradingAI — Step 1: Data Infrastructure
+# TradingAI — ML Walk-Forward Research Platform
 
-This repository contains **only** the data ingestion and storage layer.
-No ML, no signals, no backtest, no order execution — those belong to Step 2+.
+Crypto + Forex ML pipeline: data ingestion, feature engineering, walk-forward
+backtesting with strict OOS acceptance criteria.
 
 ## Stack
 
-- PostgreSQL 16 (Docker) — all prices in NUMERIC(20,10), never float
+- PostgreSQL 16+ (native Windows service) — all prices in NUMERIC, never float
 - SQLAlchemy 2.0 + psycopg 3 (sync)
-- Binance Futures REST API (unauthenticated, public klines endpoint)
+- Binance Futures REST (crypto OHLCV + funding rates)
+- Dukascopy datafeed (forex H1, free, no API key)
+- XGBoost + LightGBM + CatBoost ensemble, Optuna hyperparameter search
 - structlog, pydantic-settings, tenacity, httpx, click
+
+## Prerequisites
+
+- PostgreSQL 16+ installed as a native Windows service
+- Python 3.11+ (tested on Python 3.14)
+- WSL2 not required
 
 ## Quickstart
 
-```bash
-# 1. Copy env
-copy .env.example .env   # Windows
-# cp .env.example .env   # Linux/Mac
-
-# 2. Start Postgres
-docker compose up -d postgres
-
-# 3. Init schema (creates ohlcv, ingestion_runs, system_log)
-docker compose run --rm app python -m tradingai.db.init_schema
-
-# 4. Verify tables
-docker compose exec postgres psql -U tradingai -d tradingai -c "\dt"
-
-# 5. Run tests
-docker compose run --rm app pytest tests/ -v
-
-# 6. Download 7 days of 1m klines
-docker compose run --rm app python scripts/download_historical.py \
-  --symbols BTCUSDT ETHUSDT --interval 1m --days 7
-
-# 7. Health check
-docker compose run --rm app python scripts/health_check.py
-
-# 8. Scale to 90 days
-docker compose run --rm app python scripts/download_historical.py \
-  --symbols BTCUSDT ETHUSDT --interval 1m --days 90
-
-# 9. Final health check
-docker compose run --rm app python scripts/health_check.py
 ```
+# 1. Copy env and fill in Postgres credentials
+copy .env.example .env
 
-## What NOT to build in this step
+# 2. Init schema (creates all tables)
+set PYTHONPATH=src
+python -m tradingai.db.init_schema
 
-- No ML models, features, or signals
-- No backtesting engine
-- No order execution or paper trading
-- No FastAPI / REST endpoints
-- No Telegram / Streamlit / dashboard
-- No parallelized ingestion (serial only until proven correct)
+# 3. Run tests
+pytest tests/ -v
+
+# 4. Download 90 days of 1h crypto klines
+python scripts/download_historical.py --symbols BTCUSDT ETHUSDT --interval 1h --days 90
+
+# 5. Download 730 days of forex H1 (Dukascopy, free)
+python scripts/download_dukascopy.py --instruments EUR_USD GBP_USD USD_JPY USD_CHF --days 730
+
+# 6. Health check
+python scripts/health_check.py
+
+# 7. Run crypto ML walk-forward (Step 4)
+python scripts/run_ml_walkforward.py --symbols BTCUSDT ETHUSDT --interval 1h --days 730
+
+# 8. Run forex ML walk-forward (Step 5)
+python scripts/run_forex_ml_walkforward.py --instruments EUR_USD GBP_USD USD_JPY
+```
 
 ## Schema
 
-- **ohlcv**: raw kline data, PK = (symbol, interval, open_time), idempotent upsert
-- **ingestion_runs**: audit log of every ingest_historical() call
+- **ohlcv**: crypto klines, PK = (symbol, interval, open_time)
+- **forex_candles**: forex H1 bid/ask/mid OHLCV, PK = (instrument, granularity, open_time)
+- **funding_rates**: Binance perpetual funding rates
+- **ingestion_runs**: audit log of every ingestion call
 - **system_log**: structured application events
+
+## Project structure
+
+```
+src/tradingai/
+  data/          — ingestors (Binance, Dukascopy), validators, bar adapters
+  db/            — schema.sql, session, init_schema
+  backtest/      — engine, cost models (crypto + forex), baselines
+  ml/            — features, targets, splitter, models, pipeline
+  utils/         — logging
+scripts/         — CLI entry points
+tests/           — pytest, 130+ tests, all green
+```
