@@ -131,6 +131,48 @@ def main(spot_check_tolerance_pct: float) -> None:
                 f"{symbol}: spot diff {diff_pct:.2f}% > tolerance {spot_check_tolerance_pct}%"
             )
 
+    # --- Funding rates section ---
+    click.echo()
+    click.echo(f"\n{'Symbol':<12} {'Count':>8} {'First funding_time':>30} {'Last funding_time':>30} {'Spacing anomalies':>18}")
+    click.echo("-" * 102)
+
+    with session_scope() as sess:
+        funding_symbols = sess.execute(
+            text("SELECT DISTINCT symbol FROM funding_rates ORDER BY symbol")
+        ).fetchall()
+
+    for (fsymbol,) in funding_symbols:
+        with session_scope() as sess:
+            fstats = sess.execute(
+                text("SELECT COUNT(*), MIN(funding_time), MAX(funding_time) "
+                     "FROM funding_rates WHERE symbol = :s"),
+                {"s": fsymbol},
+            ).fetchone()
+
+            ftimes_raw = sess.execute(
+                text("SELECT EXTRACT(EPOCH FROM funding_time)::BIGINT * 1000 "
+                     "FROM funding_rates WHERE symbol = :s ORDER BY funding_time ASC"),
+                {"s": fsymbol},
+            ).fetchall()
+
+        fcount, ffirst, flast = fstats
+        ftimes_ms = [int(r[0]) for r in ftimes_raw]
+
+        spacing_anomalies = 0
+        expected_ms = 8 * 3600 * 1000  # 28800000
+        tolerance_ms = 60 * 1000       # 60s
+        for i in range(1, len(ftimes_ms)):
+            diff = ftimes_ms[i] - ftimes_ms[i - 1]
+            if abs(diff - expected_ms) > tolerance_ms:
+                spacing_anomalies += 1
+
+        spacing_str = "OK" if spacing_anomalies == 0 else f"{spacing_anomalies} ANOMALY"
+        click.echo(
+            f"{fsymbol:<12} {fcount:>8} {str(ffirst):>30} {str(flast):>30} {spacing_str:>18}"
+        )
+        if spacing_anomalies > 0:
+            issues.append(f"funding {fsymbol}: {spacing_anomalies} spacing anomalies")
+
     click.echo()
     if issues:
         click.echo("ISSUES FOUND:")

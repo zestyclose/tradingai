@@ -173,18 +173,20 @@ class BinanceClient:
         return resp.json()
 
 
-def _get_resume_cursor(symbol: str, interval: str, interval_ms: int) -> Optional[int]:
+def _get_db_bounds(symbol: str, interval: str) -> tuple[Optional[int], Optional[int]]:
     with session_scope() as sess:
         row = sess.execute(
             text(
-                "SELECT EXTRACT(EPOCH FROM MAX(open_time))::BIGINT * 1000 "
+                "SELECT "
+                "EXTRACT(EPOCH FROM MIN(open_time))::BIGINT * 1000, "
+                "EXTRACT(EPOCH FROM MAX(open_time))::BIGINT * 1000 "
                 "FROM ohlcv WHERE symbol = :s AND interval = :i"
             ),
             {"s": symbol, "i": interval},
         ).fetchone()
     if row and row[0] is not None:
-        return int(row[0]) + interval_ms
-    return None
+        return int(row[0]), int(row[1])
+    return None, None
 
 
 def _create_run(
@@ -223,6 +225,55 @@ def _finish_run(run_id: int, status: str, rows_fetched: int, rows_upserted: int,
         )
 
 
+def _fetch_range(
+    client: "BinanceClient",
+    symbol: str,
+    interval: str,
+    interval_ms: int,
+    start_ms: int,
+    end_ms: int,
+    sleep_s: float,
+) -> tuple[int, int]:
+    rows_fetched = 0
+    rows_upserted = 0
+    cursor_ms = start_ms
+
+    while cursor_ms < end_ms:
+        raw_batch = client.fetch_klines(
+            symbol=symbol,
+            interval=interval,
+            start_ms=cursor_ms,
+            end_ms=end_ms,
+            limit=BINANCE_MAX_LIMIT,
+        )
+        if not raw_batch:
+            log.info("empty batch received, stopping", symbol=symbol, cursor_ms=cursor_ms)
+            break
+
+        klines = [Kline.from_binance_row(r, symbol, interval) for r in raw_batch]
+        validate_kline_batch([k.to_validator_dict() for k in klines], interval_ms)
+
+        with session_scope() as sess:
+            sess.execute(UPSERT_SQL, [k.to_dict() for k in klines])
+
+        batch_len = len(klines)
+        rows_fetched += batch_len
+        rows_upserted += batch_len
+        last_open_ms = int(klines[-1].open_time.timestamp() * 1000)
+        cursor_ms = last_open_ms + interval_ms
+
+        log.info("batch upserted", symbol=symbol, interval=interval,
+                 batch_size=batch_len, last_open_ms=last_open_ms, total_fetched=rows_fetched)
+
+        if batch_len < BINANCE_MAX_LIMIT:
+            log.info("batch < limit, end of available history", symbol=symbol)
+            break
+
+        time.sleep(sleep_s)
+
+    return rows_fetched, rows_upserted
+
+
 def ingest_historical(
     symbol: str,
     interval: str,
@@ -235,83 +286,55 @@ def ingest_historical(
     start_ms = int(start.timestamp() * 1000)
     end_ms = int(end.timestamp() * 1000)
 
-    if resume:
-        cursor = _get_resume_cursor(symbol, interval, interval_ms)
-        if cursor is not None:
-            log.info("resuming ingestion", symbol=symbol, interval=interval, from_ms=cursor)
-            start_ms = cursor
-
     run_id = _create_run(symbol, interval, start, end)
-    log.info(
-        "ingestion started",
-        symbol=symbol,
-        interval=interval,
-        run_id=run_id,
-        start_ms=start_ms,
-        end_ms=end_ms,
-    )
+    log.info("ingestion started", symbol=symbol, interval=interval,
+             run_id=run_id, start_ms=start_ms, end_ms=end_ms)
 
     rows_fetched = 0
     rows_upserted = 0
-    cursor_ms = start_ms
 
     try:
         with BinanceClient() as client:
-            while cursor_ms < end_ms:
-                raw_batch = client.fetch_klines(
-                    symbol=symbol,
-                    interval=interval,
-                    start_ms=cursor_ms,
-                    end_ms=end_ms,
-                    limit=BINANCE_MAX_LIMIT,
-                )
-                if not raw_batch:
-                    log.info("empty batch received, stopping", symbol=symbol, cursor_ms=cursor_ms)
-                    break
-
-                klines = [Kline.from_binance_row(r, symbol, interval) for r in raw_batch]
-                validator_dicts = [k.to_validator_dict() for k in klines]
-
-                # Validate BEFORE writing — abort whole batch if invalid
-                validate_kline_batch(validator_dicts, interval_ms)
-
-                db_rows = [k.to_dict() for k in klines]
-                with session_scope() as sess:
-                    sess.execute(UPSERT_SQL, db_rows)
-
-                batch_len = len(klines)
-                rows_fetched += batch_len
-                rows_upserted += batch_len
-                last_open_ms = int(klines[-1].open_time.timestamp() * 1000)
-                cursor_ms = last_open_ms + interval_ms
-
-                log.info(
-                    "batch upserted",
-                    symbol=symbol,
-                    interval=interval,
-                    batch_size=batch_len,
-                    last_open_ms=last_open_ms,
-                    total_fetched=rows_fetched,
-                )
-
-                if batch_len < BINANCE_MAX_LIMIT:
-                    log.info("batch < limit, end of available history", symbol=symbol)
-                    break
-
-                time.sleep(sleep_between_calls_s)
+            if not resume:
+                f, u = _fetch_range(client, symbol, interval, interval_ms,
+                                    start_ms, end_ms, sleep_between_calls_s)
+                rows_fetched += f
+                rows_upserted += u
+            else:
+                db_min, db_max = _get_db_bounds(symbol, interval)
+                if db_min is None:
+                    log.info("resume: DB empty, fetching full range", symbol=symbol)
+                    f, u = _fetch_range(client, symbol, interval, interval_ms,
+                                        start_ms, end_ms, sleep_between_calls_s)
+                    rows_fetched += f
+                    rows_upserted += u
+                else:
+                    if start_ms < db_min:
+                        log.info("resume: backfill", symbol=symbol,
+                                 from_ms=start_ms, to_ms=db_min)
+                        f, u = _fetch_range(client, symbol, interval, interval_ms,
+                                            start_ms, db_min - 1, sleep_between_calls_s)
+                        rows_fetched += f
+                        rows_upserted += u
+                    if end_ms > db_max:
+                        fwd_start = db_max + interval_ms
+                        log.info("resume: forward fill", symbol=symbol,
+                                 from_ms=fwd_start, to_ms=end_ms)
+                        f, u = _fetch_range(client, symbol, interval, interval_ms,
+                                            fwd_start, end_ms, sleep_between_calls_s)
+                        rows_fetched += f
+                        rows_upserted += u
+                    if start_ms >= db_min and end_ms <= db_max:
+                        log.info("resume: range fully covered, nothing to fetch",
+                                 symbol=symbol, interval=interval)
 
     except (KlineBatchError, Exception) as exc:
         error_msg = str(exc)
         _finish_run(run_id, "error", rows_fetched, rows_upserted, error_msg)
-        log.error("ingestion failed", symbol=symbol, interval=interval, run_id=run_id, error=error_msg)
+        log.error("ingestion failed", symbol=symbol, interval=interval,
+                  run_id=run_id, error=error_msg)
         raise
 
     _finish_run(run_id, "ok", rows_fetched, rows_upserted)
-    log.info(
-        "ingestion complete",
-        symbol=symbol,
-        interval=interval,
-        run_id=run_id,
-        rows_fetched=rows_fetched,
-        rows_upserted=rows_upserted,
-    )
+    log.info("ingestion complete", symbol=symbol, interval=interval,
+             run_id=run_id, rows_fetched=rows_fetched, rows_upserted=rows_upserted)
