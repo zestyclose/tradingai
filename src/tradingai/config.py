@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     binance_api_key: str = ""
     binance_secret: str = ""
 
+    oanda_api_token: str = ""
+    oanda_account_id: str = ""
+    oanda_base_url: str = "https://api-fxpractice.oanda.com"
+
     @property
     def database_url(self) -> str:
         return (

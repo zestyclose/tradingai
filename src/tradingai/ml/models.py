@@ -1,11 +1,14 @@
 """ModelTrainer: XGBoost / LightGBM / CatBoost with Optuna hyperparameter search."""
 import logging
+import warnings
 
 import numpy as np
 import optuna
 import pandas as pd
 
 optuna.logging.set_verbosity(logging.WARNING)
+# LightGBM retrain on numpy arrays loses feature names; suppress sklearn consistency check
+warnings.filterwarnings("ignore", message="X does not have valid feature names", category=UserWarning)
 
 
 def _build_xgb_model(trial, seed):

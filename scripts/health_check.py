@@ -1,11 +1,14 @@
 """Health check: validate DB contents and compare spot price with last close."""
 import sys
+from datetime import timezone
 
 import click
 import httpx
 from sqlalchemy import text
 
 from tradingai.config import get_settings
+from tradingai.data.oanda_ingestor import is_weekend_gap
+from tradingai.data.oanda_client import GRANULARITY_SECONDS
 from tradingai.data.validators import find_gaps
 from tradingai.db.session import session_scope
 from tradingai.utils.logging import get_logger
@@ -172,6 +175,76 @@ def main(spot_check_tolerance_pct: float) -> None:
         )
         if spacing_anomalies > 0:
             issues.append(f"funding {fsymbol}: {spacing_anomalies} spacing anomalies")
+
+    # --- Forex candles section ---
+    click.echo()
+    click.echo(f"\n{'Instrument':<14} {'Gran':<6} {'Rows':>8} {'First open_time':>28} {'Last open_time':>28} {'OHLC viol':>10} {'Unexpected gaps':>16}")
+    click.echo("-" * 116)
+
+    with session_scope() as sess:
+        forex_series = sess.execute(
+            text("SELECT DISTINCT instrument, granularity FROM forex_candles ORDER BY instrument, granularity")
+        ).fetchall()
+
+    for instrument, granularity in forex_series:
+        with session_scope() as sess:
+            fstats = sess.execute(
+                text(
+                    "SELECT COUNT(*), MIN(open_time), MAX(open_time) "
+                    "FROM forex_candles WHERE instrument = :i AND granularity = :g"
+                ),
+                {"i": instrument, "g": granularity},
+            ).fetchone()
+
+            viol_count = sess.execute(
+                text(
+                    "SELECT COUNT(*) FROM forex_candles "
+                    "WHERE instrument = :i AND granularity = :g "
+                    "AND (mid_high < mid_low "
+                    "OR mid_high < mid_open OR mid_high < mid_close "
+                    "OR mid_low > mid_open OR mid_low > mid_close "
+                    "OR bid_open > mid_open OR mid_open > ask_open)"
+                ),
+                {"i": instrument, "g": granularity},
+            ).scalar()
+
+            open_times_raw = sess.execute(
+                text(
+                    "SELECT open_time FROM forex_candles "
+                    "WHERE instrument = :i AND granularity = :g "
+                    "ORDER BY open_time ASC"
+                ),
+                {"i": instrument, "g": granularity},
+            ).fetchall()
+
+        fcount, ffirst, flast = fstats
+        open_times = [r[0] for r in open_times_raw]
+
+        interval_s = GRANULARITY_SECONDS.get(granularity)
+        unexpected_gaps = 0
+        if interval_s and len(open_times) > 1:
+            for i in range(1, len(open_times)):
+                t1 = open_times[i - 1]
+                t2 = open_times[i]
+                if t1.tzinfo is None:
+                    t1 = t1.replace(tzinfo=timezone.utc)
+                if t2.tzinfo is None:
+                    t2 = t2.replace(tzinfo=timezone.utc)
+                from datetime import timedelta
+                gap_s = int((t2 - t1).total_seconds())
+                if gap_s != interval_s and not is_weekend_gap(t1, t2, interval_s):
+                    unexpected_gaps += 1
+
+        click.echo(
+            f"{instrument:<14} {granularity:<6} {fcount:>8} {str(ffirst):>28} {str(flast):>28} "
+            f"{'OK' if viol_count == 0 else str(viol_count) + ' VIOL':>10} "
+            f"{'OK' if unexpected_gaps == 0 else str(unexpected_gaps) + ' GAPS':>16}"
+        )
+
+        if viol_count > 0:
+            issues.append(f"forex {instrument}/{granularity}: {viol_count} OHLC violations")
+        if unexpected_gaps > 0:
+            issues.append(f"forex {instrument}/{granularity}: {unexpected_gaps} unexpected gaps")
 
     click.echo()
     if issues:

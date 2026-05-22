@@ -48,6 +48,32 @@ CREATE TABLE IF NOT EXISTS funding_rates (
 CREATE INDEX IF NOT EXISTS funding_rates_symbol_time_idx
     ON funding_rates (symbol, funding_time DESC);
 
+CREATE TABLE IF NOT EXISTS forex_candles (
+    instrument    TEXT NOT NULL,
+    granularity   TEXT NOT NULL,
+    open_time     TIMESTAMPTZ NOT NULL,
+    close_time    TIMESTAMPTZ NOT NULL,
+    bid_open      NUMERIC(14, 8) NOT NULL,
+    bid_high      NUMERIC(14, 8) NOT NULL,
+    bid_low       NUMERIC(14, 8) NOT NULL,
+    bid_close     NUMERIC(14, 8) NOT NULL,
+    ask_open      NUMERIC(14, 8) NOT NULL,
+    ask_high      NUMERIC(14, 8) NOT NULL,
+    ask_low       NUMERIC(14, 8) NOT NULL,
+    ask_close     NUMERIC(14, 8) NOT NULL,
+    mid_open      NUMERIC(14, 8) NOT NULL,
+    mid_high      NUMERIC(14, 8) NOT NULL,
+    mid_low       NUMERIC(14, 8) NOT NULL,
+    mid_close     NUMERIC(14, 8) NOT NULL,
+    volume        BIGINT NOT NULL,
+    complete      BOOLEAN NOT NULL,
+    ingested_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source        TEXT NOT NULL DEFAULT 'oanda',
+    PRIMARY KEY (instrument, granularity, open_time)
+);
+CREATE INDEX IF NOT EXISTS forex_candles_inst_gran_time_idx
+    ON forex_candles (instrument, granularity, open_time DESC);
+
 CREATE TABLE IF NOT EXISTS system_log (
     id        BIGSERIAL    PRIMARY KEY,
     ts        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
