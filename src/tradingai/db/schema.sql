@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
     error        TEXT
 );
 
+CREATE TABLE IF NOT EXISTS funding_rates (
+    symbol        TEXT NOT NULL,
+    funding_time  TIMESTAMPTZ NOT NULL,
+    funding_rate  NUMERIC(12, 10) NOT NULL,
+    mark_price    NUMERIC(20, 10),
+    ingested_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source        TEXT NOT NULL DEFAULT 'binance_futures',
+    PRIMARY KEY (symbol, funding_time)
+);
+CREATE INDEX IF NOT EXISTS funding_rates_symbol_time_idx
+    ON funding_rates (symbol, funding_time DESC);
+
 CREATE TABLE IF NOT EXISTS system_log (
     id        BIGSERIAL    PRIMARY KEY,
     ts        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
