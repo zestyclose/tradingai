@@ -1,0 +1,24 @@
+SHAP top-20 features for GBP_USD (XGB, best-Sharpe split)
+------------------------------------------------------------
+  Rank  Feature                                mean|SHAP|
+  --------------------------------------------------------
+     1  rv_336                                   0.000082
+     2  skew_72                                  0.000050
+     3  skew_24                                  0.000046
+     4  corr_ret_72                              0.000026
+     5  autocorr_ret_24                          0.000025
+     6  skew_168                                 0.000025
+     7  macd_hist                                0.000022
+     8  rel_strength_72                          0.000019
+     9  vol_autocorr_24                          0.000016
+    10  boll_bw_200                              0.000014
+    11  kurt_72                                  0.000013
+    12  rv_ratio_24_168                          0.000012
+    13  cross_rv_72                              0.000011
+    14  corr_ret_168                             0.000011
+    15  autocorr_ret_72                          0.000011
+    16  dow_sin                                  0.000009
+    17  ret_168                                  0.000007
+    18  rv_168                                   0.000006
+    19  channel_pos_168                          0.000005
+    20  atr_50_abs                               0.000005

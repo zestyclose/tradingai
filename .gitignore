@@ -1,11 +1,44 @@
+# Secrets
 .env
+*.key
+*.pem
+secrets/
+
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
 dist/
 build/
+.venv/
+venv/
+env/
+.Python
+
+# Test / type check caches
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Logs
 *.log
+
+# Raw data — do NOT commit full forex_candles dumps
+# (schema migrations in migrations/ are committed, bulk data is not)
 data/
+
+# CatBoost training artefacts
+catboost_info/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,24 @@
+SHAP top-20 features for EUR_USD (XGB, best-Sharpe split)
+------------------------------------------------------------
+  Rank  Feature                                mean|SHAP|
+  --------------------------------------------------------
+     1  rv_ratio_24_336                          0.000031
+     2  trend_strength_12                        0.000022
+     3  cross_ret_24                             0.000020
+     4  autocorr_ret_168                         0.000017
+     5  rel_strength_72                          0.000006
+     6  skew_72                                  0.000006
+     7  boll_bw_20                               0.000005
+     8  vol_ratio_24                             0.000004
+     9  hl_range_pct                             0.000004
+    10  atr_50_pct                               0.000004
+    11  corr_ret_72                              0.000003
+    12  dist_high_168                            0.000003
+    13  cross_rv_72                              0.000003
+    14  dow_cos                                  0.000003
+    15  ret_72                                   0.000003
+    16  hour_cos                                 0.000003
+    17  rv_168                                   0.000002
+    18  autocorr_ret_72                          0.000002
+    19  overlap_lo                               0.000002
+    20  autocorr_ret_24                          0.000002

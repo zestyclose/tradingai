@@ -172,7 +172,7 @@ def run_forex_ml_walkforward(
         th_long, th_short = _select_threshold(ensemble_val, y_v.values)
         strat = MLStrategy(ensemble_test, th_long, th_short, position_size_pct=0.20)
 
-        test_bars = _bars_from_forex_df(bars_df, sp.test_idx)
+        test_bars = _bars_from_forex_df(bars_df, bars_df.index.get_indexer(combined.index[sp.test_idx]))
         test_result = engine.run(test_bars, strat, fundings_by_time={})
 
         elapsed = time.time() - t0_split
